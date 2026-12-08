@@ -1,0 +1,30 @@
+{
+  "private": true,
+  "name": "check-and-chase",
+  "version": "0.0.0",
+  "license": "BSD-3-Clause",
+  "type": "module",
+  "scripts": {
+    "build": "vite build",
+    "dev": "devvit playtest",
+    "deploy": "npm run test:types && npm run test:unit && devvit upload",
+    "launch": "npm run deploy && devvit publish",
+    "login": "devvit login",
+    "preview": "vite --config vite.preview.config.ts",
+    "test:types": "tsc --build",
+    "test:unit": "node --experimental-strip-types --no-warnings=ExperimentalWarning --test \"src/**/*.test.ts\""
+  },
+  "engines": { "node": ">=24.0.0" },
+  "dependencies": {
+    "@devvit/start": "0.15.7",
+    "@devvit/web": "0.15.7",
+    "@hono/node-server": "2.1.6",
+    "devvit": "0.15.7",
+    "hono": "4.13.17"
+  },
+  "devDependencies": {
+    "@types/node": "^24.13.3",
+    "typescript": "6.0.3",
+    "vite": "8.3.7"
+  }
+}

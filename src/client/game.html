@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no"
+    />
+    <title>Check &amp; Chase</title>
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <div id="app">
+      <header class="hud" id="hud">
+        <div class="hud-stat" aria-label="Time"><span class="hud-label">Time</span><span id="hud-time">0.00</span></div>
+        <div class="hud-stat" aria-label="Enemies left"><span class="hud-label">Left</span><span id="hud-left">4</span></div>
+        <div class="hud-stat hud-cool" aria-label="Dash cooldown">
+          <span class="hud-label">Dash</span>
+          <span class="cool-bar"><span id="hud-cool"></span></span>
+        </div>
+        <div class="hud-buttons">
+          <button id="btn-restart" class="icon-btn" aria-label="Restart" title="Restart (R)">↻</button>
+          <button id="btn-sound" class="icon-btn" aria-label="Mute sound" title="Sound (M)">♪</button>
+        </div>
+      </header>
+
+      <main class="stage" id="stage">
+        <canvas id="board" aria-label="Game board" tabindex="0"></canvas>
+        <p id="hint" class="hint" aria-live="polite"></p>
+      </main>
+
+      <footer class="controls" id="controls">
+        <button id="btn-shift" class="shift-btn" hidden>
+          <span class="shift-title">Colour Shift</span>
+          <span class="shift-cool"><span id="shift-cool"></span></span>
+        </button>
+      </footer>
+
+      <section id="overlay" class="overlay" hidden></section>
+      <div id="countdown" class="countdown" hidden aria-live="assertive"></div>
+      <div id="toast" class="toast" hidden role="status"></div>
+    </div>
+    <script type="module" src="./game.ts"></script>
+  </body>
+</html>

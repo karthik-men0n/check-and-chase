@@ -1,0 +1,129 @@
+import type {
+  InitResponse,
+  LeaderboardResponse,
+  RunFinishResponse,
+  RunStartResponse,
+  ShareResponse,
+  VoteCategory,
+  VoteResponse,
+} from '../shared/api.ts';
+import { emptyTally, nextUtcDate, utcDate, votingClosesAt } from '../shared/daily.ts';
+import { challengeFor, defaultCombo } from '../shared/sim/config.ts';
+import { replay } from '../shared/sim/sim.ts';
+import type { InputAction } from '../shared/sim/types.ts';
+
+const post = async <T>(path: string, body: unknown): Promise<T> => {
+  const res = await fetch(path, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  const data = (await res.json()) as T & { type?: string; message?: string };
+  if (!res.ok || data.type === 'error') throw new Error(data.message ?? `HTTP ${res.status}`);
+  return data;
+};
+
+const get = async <T>(path: string): Promise<T> => {
+  const res = await fetch(path);
+  const data = (await res.json()) as T & { type?: string; message?: string };
+  if (!res.ok || data.type === 'error') throw new Error(data.message ?? `HTTP ${res.status}`);
+  return data;
+};
+
+export type Api = {
+  /** False when running outside Reddit (local preview): nothing is ranked. */
+  online: boolean;
+  init(): Promise<InitResponse>;
+  tutorialDone(): Promise<void>;
+  vote(category: VoteCategory, value: string): Promise<VoteResponse>;
+  startRun(): Promise<RunStartResponse>;
+  finishRun(token: string, inputs: InputAction[]): Promise<RunFinishResponse>;
+  leaderboard(): Promise<LeaderboardResponse>;
+  share(token: string): Promise<ShareResponse>;
+};
+
+export const onlineApi: Api = {
+  online: true,
+  init: () => get<InitResponse>('/api/init'),
+  tutorialDone: async () => {
+    await post('/api/tutorial-done', {});
+  },
+  vote: (category, value) => post<VoteResponse>('/api/vote', { category, value }),
+  startRun: () => post<RunStartResponse>('/api/run/start', {}),
+  finishRun: (token, inputs) => post<RunFinishResponse>('/api/run/finish', { token, inputs }),
+  leaderboard: () => get<LeaderboardResponse>('/api/leaderboard'),
+  share: (token) => post<ShareResponse>('/api/share', { token }),
+};
+
+/**
+ * Stand-in used when the Devvit server is unreachable (e.g. a plain Vite
+ * preview). Plays today's default challenge locally; runs are never ranked.
+ */
+export const offlineApi = (): Api => {
+  const date = utcDate(Date.now());
+  const params = new URLSearchParams(location.search);
+  const combo = defaultCombo(date);
+  const piece = (params.get('piece') as typeof combo.piece | null) ?? combo.piece;
+  const size = Number(params.get('size') ?? combo.size) as typeof combo.size;
+  const challenge = challengeFor('local-preview', date, piece, size);
+  const tally = emptyTally();
+  const myVotes: InitResponse['myVotes'] = { piece: null, size: null };
+  let best: { timeMs: number; dashes: number } | null = null;
+  let tutorial = params.get('tutorial') !== '1' && localStorage.getItem('cc-tutorial') === '1';
+  return {
+    online: false,
+    init: async () => ({
+      type: 'init',
+      username: null,
+      challenge,
+      chosenBy: 'default',
+      votingFor: nextUtcDate(date),
+      votingClosesAt: votingClosesAt(nextUtcDate(date)),
+      myVotes,
+      tally,
+      best,
+      rank: null,
+      tutorialDone: tutorial,
+    }),
+    tutorialDone: async () => {
+      tutorial = true;
+      localStorage.setItem('cc-tutorial', '1');
+    },
+    vote: async (category, value) => {
+      if (category === 'piece') {
+        if (myVotes.piece) tally.piece[myVotes.piece]--;
+        myVotes.piece = value as NonNullable<typeof myVotes.piece>;
+        tally.piece[myVotes.piece]++;
+      } else {
+        if (myVotes.size) tally.size[`${myVotes.size}`]--;
+        myVotes.size = Number(value) as NonNullable<typeof myVotes.size>;
+        tally.size[`${myVotes.size}`]++;
+      }
+      return { type: 'vote', myVotes: { ...myVotes }, tally };
+    },
+    startRun: async () => ({ type: 'runStart', token: 'local' }),
+    finishRun: async (_token, inputs) => {
+      // Still replay locally so the preview exercises the same verification path.
+      const out = replay(challenge, inputs);
+      const won = out.status === 'won';
+      let newBest = false;
+      if (won && (!best || out.timeMs < best.timeMs || (out.timeMs === best.timeMs && out.dashes < best.dashes))) {
+        best = { timeMs: out.timeMs, dashes: out.dashes };
+        newBest = true;
+      }
+      return {
+        type: 'runFinish',
+        verified: false,
+        reason: 'Local preview: not ranked',
+        timeMs: out.timeMs,
+        dashes: out.dashes,
+        best,
+        rank: null,
+        newBest,
+        leaderboard: [],
+      };
+    },
+    leaderboard: async () => ({ type: 'leaderboard', entries: [], rank: null }),
+    share: async () => ({ type: 'share', ok: false, message: 'Sharing works inside Reddit only' }),
+  };
+};

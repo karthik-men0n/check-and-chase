@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no"
+    />
+    <title>Check &amp; Chase</title>
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <div class="splash">
+      <canvas id="splash-art" width="240" height="80" aria-hidden="true"></canvas>
+      <h1>Check &amp; Chase</h1>
+      <p id="splash-combo" class="chosen">Today's challenge</p>
+      <p class="muted">Land on them to capture. Don't let them land on you.</p>
+      <button id="splash-play" class="primary">Play</button>
+      <p id="splash-best" class="muted"></p>
+    </div>
+    <script type="module" src="./splash.ts"></script>
+  </body>
+</html>
