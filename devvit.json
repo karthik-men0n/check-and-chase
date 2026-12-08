@@ -22,7 +22,8 @@
     "reddit": {
       "enable": true,
       "scope": "user"
-    }
+    },
+    "journeys": true
   },
   "menu": {
     "items": [

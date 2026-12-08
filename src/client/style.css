@@ -512,3 +512,45 @@ button {
 .vote-pick {
   font-size: 14px;
 }
+
+/* --------------------------------------------------------- share box */
+
+.share-box {
+  margin-top: 14px;
+  padding: 12px;
+  border-radius: 14px;
+  background: var(--panel-2);
+  text-align: left;
+}
+
+.share-box label {
+  display: block;
+  font-weight: 700;
+  font-size: 14px;
+  margin-bottom: 6px;
+}
+
+.share-box textarea {
+  user-select: text;
+  -webkit-user-select: text;
+  width: 100%;
+  resize: none;
+  border: 1px solid #3b4569;
+  border-radius: 10px;
+  padding: 8px 10px;
+  background: #151a2e;
+  color: var(--text);
+  font: inherit;
+  font-size: 14px;
+}
+
+.share-box .secondary {
+  margin-top: 8px;
+  background: var(--player);
+  color: #08202a;
+}
+
+.share-box .muted {
+  margin: 6px 0 0;
+  font-size: 12px;
+}

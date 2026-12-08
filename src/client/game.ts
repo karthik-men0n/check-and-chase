@@ -6,6 +6,7 @@ import { Simulation, msToTicks, type SimEvent } from '../shared/sim/sim.ts';
 import { PIECES, TICK_MS, type PieceKind } from '../shared/sim/types.ts';
 import { offlineApi, onlineApi, type Api } from './api.ts';
 import { Sound } from './audio.ts';
+import { journey } from './journey.ts';
 import { CanvasRenderer, type UiView } from './render.ts';
 import { tutorialSteps, type TutorialStep } from './tutorial.ts';
 
@@ -197,12 +198,21 @@ const showWin = (local: { timeMs: number; dashes: number }, res: RunFinishRespon
       </div>
       ${res?.rank ? `<p>Today's leaderboard: <b>#${res.rank}</b></p>` : ''}
       <button class="primary" data-action="retry">Play again</button>
-      ${verified && api.online ? '<button class="secondary" data-action="share">Share my score as a comment</button>' : ''}
+      ${verified && api.online ? shareBox() : ''}
       ${res && res.leaderboard.length > 0 ? `<h2>Today's fastest</h2>${leaderboardTable(res.leaderboard)}` : ''}
       ${voteSection()}
       <button class="secondary" data-action="menu">Menu</button>
     </div>`);
 };
+
+/** Optional one-liner, posted as a reply in the post's pinned scores thread. */
+const shareBox = (): string => `
+  <div class="share-box">
+    <label for="share-note">Share to today's scores thread</label>
+    <textarea id="share-note" maxlength="140" rows="2" placeholder="How did you clear it? (optional) e.g. baited the rook, then took it from the side"></textarea>
+    <button class="secondary" data-action="share">Post my time as a reply</button>
+    <p class="muted">Posts once per day, as you, under the pinned scores comment.</p>
+  </div>`;
 
 const showLoss = (killer: string): void => {
   showOverlay(`
@@ -248,6 +258,7 @@ const countdown = async (quick: boolean): Promise<void> => {
 /** Start a ranked attempt at today's challenge. */
 const startRun = async (quick: boolean): Promise<void> => {
   if (!init) return;
+  journey.start(); // explicit Play / Try again / Restart
   hideOverlay();
   tutorial = null;
   mode = 'countdown';
@@ -312,6 +323,7 @@ const interruptRun = (why: string): void => {
   mode = 'over';
   countdownEl.hidden = true;
   runToken = null;
+  journey.abandon();
   showOverlay(`
     <div class="card">
       <h1>Run ended</h1>
@@ -326,6 +338,7 @@ const onRunEnd = async (s: Simulation): Promise<void> => {
   mode = 'over';
   if (s.status === 'won') {
     const local = s.outcome();
+    journey.win(local.timeMs);
     const token = runToken;
     runToken = null;
     showWin(local, null, true);
@@ -341,6 +354,7 @@ const onRunEnd = async (s: Simulation): Promise<void> => {
         showWin(local, { type: 'runFinish', verified: false, reason: e instanceof Error ? e.message : 'Network error', timeMs: local.timeMs, dashes: local.dashes, best: init?.best ?? null, rank: null, newBest: false, leaderboard: [] }, false);
     }
   } else {
+    journey.lose();
     const killer = s.enemies.find((e) => e.id === s.killerId);
     const msg = killer
       ? ranOver
@@ -365,6 +379,7 @@ const handleEvents = (s: Simulation, events: SimEvent[]): void => {
         break;
       case 'capture':
         sound.play('capture');
+        if (mode === 'playing') journey.capture(s.enemies.length - s.remaining(), s.enemies.length);
         break;
       case 'enemyWarn':
         sound.play(ev.chase ? 'chase' : 'warn');
@@ -540,6 +555,9 @@ const moveCursor = (dx: number, dy: number): void => {
 };
 
 window.addEventListener('keydown', (e) => {
+  // Typing a share note must never trigger game shortcuts (R = retry, M = mute...).
+  const el = e.target as HTMLElement | null;
+  if (el && (el.tagName === 'TEXTAREA' || el.tagName === 'INPUT')) return;
   sound.unlock();
   const k = e.key;
   if (!overlay.hidden) {
@@ -619,9 +637,13 @@ const castVote = async (category: 'piece' | 'square', value: string, btn: HTMLBu
 const share = async (btn: HTMLButtonElement): Promise<void> => {
   btn.disabled = true;
   try {
-    const res = await api.share('');
+    const noteEl = overlay.querySelector<HTMLTextAreaElement>('#share-note');
+    const res = await api.share(noteEl?.value ?? '');
     toast(res.message);
-    if (res.ok) btn.textContent = 'Shared ✓';
+    if (res.ok) {
+      btn.textContent = 'Shared ✓';
+      if (noteEl) noteEl.disabled = true;
+    }
     else btn.disabled = false;
   } catch {
     toast('Could not share right now');
@@ -650,7 +672,9 @@ const boot = async (): Promise<void> => {
   }
   loadSim(new Simulation(init.challenge));
   requestAnimationFrame(frame);
+  journey.enable(api.online);
   showMenu();
+  journey.ready(); // the menu is interactive
 };
 
 void boot();

@@ -1,7 +1,7 @@
 import { Hono } from 'hono';
 import type { Context as HonoContext } from 'hono';
 import { context, reddit } from '@devvit/web/server';
-import type { T3 } from '@devvit/shared-types/tid.js';
+import type { T1 } from '@devvit/shared-types/tid.js';
 import type {
   ErrorResponse,
   InitResponse,
@@ -15,12 +15,14 @@ import type {
   VoteResponse,
 } from '../../shared/api.ts';
 import { challengeLabel, formatTime, nextUtcDate, utcDate, votingClosesAt } from '../../shared/daily.ts';
+import { cleanNote } from '../../shared/share.ts';
 import { MAX_TICKS, replay } from '../../shared/sim/sim.ts';
 import { RULES_VERSION, type InputAction } from '../../shared/sim/types.ts';
 import {
   castVote,
   claimShare,
   consumeRun,
+  ensureScoresComment,
   createRun,
   ensureChallenge,
   getBest,
@@ -174,6 +176,7 @@ api.post('/run/finish', async (c) => {
   const { newBest } = await recordVerifiedRun(date, userId, username, {
     timeMs: outcome.timeMs,
     dashes: outcome.dashes,
+    captures: outcome.captures,
   });
   return respond(true, outcome.timeMs, outcome.dashes, undefined, newBest);
 });
@@ -185,30 +188,37 @@ api.get('/leaderboard', async (c) => {
 });
 
 /**
- * Optional, player-initiated score share: posts one comment as the player on
- * this post, using their verified best. Never automatic.
+ * Optional, player-initiated score share. Posts the player's verified best as
+ * a reply (as the player) to the app's pinned scores comment on this post,
+ * never as a top-level comment. One share per account per day. Never automatic.
  */
 api.post('/share', async (c) => {
   const userId = context.userId;
   const postId = context.postId;
   if (!userId || !postId) return fail(c, 'Log in to share', 401);
-  await c.req.json<ShareRequest>().catch(() => null);
+  const body = await c.req.json<ShareRequest>().catch(() => ({ token: '' }) as ShareRequest);
+  const note = cleanNote(body.note);
   const date = postDate();
   const best = await getBest(date, userId);
   if (!best) return c.json<ShareResponse>({ type: 'share', ok: false, message: 'Finish a verified run first' });
   if (!(await claimShare(date, userId)))
     return c.json<ShareResponse>({ type: 'share', ok: false, message: 'You already shared today' });
   const { config } = await ensureChallenge(date);
+  const label = challengeLabel(config);
+  const order =
+    best.captures && best.captures.length > 0
+      ? `\n\nCapture order: ${best.captures.join(' → ')}`
+      : '';
+  const text =
+    `**${label}** · ${formatTime(best.timeMs)} · ${best.dashes} dashes${order}` +
+    (note ? `\n\n> ${note}` : '');
   try {
-    await reddit.submitComment({
-      id: postId as T3,
-      text: `I cleared today's Check & Chase (${challengeLabel(config)}) in ${formatTime(best.timeMs)} with ${best.dashes} dashes.`,
-      runAs: 'USER',
-    });
+    const threadId = await ensureScoresComment(postId, label);
+    await reddit.submitComment({ id: threadId as T1, text, runAs: 'USER' });
   } catch (e) {
     await releaseShare(date, userId);
     console.error('share failed', e);
-    return c.json<ShareResponse>({ type: 'share', ok: false, message: 'Could not post the comment' });
+    return c.json<ShareResponse>({ type: 'share', ok: false, message: 'Could not post your score' });
   }
-  return c.json<ShareResponse>({ type: 'share', ok: true, message: 'Score shared as a comment' });
+  return c.json<ShareResponse>({ type: 'share', ok: true, message: 'Posted to today’s scores thread' });
 });

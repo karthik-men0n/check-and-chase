@@ -74,3 +74,10 @@ test('UTC date helpers', () => {
   assert.equal(utcDate(Date.parse('2026-12-08T23:59:59Z')), '2026-12-08');
   assert.equal(nextUtcDate('2026-12-31'), '2027-01-01');
 });
+
+test('share notes are cleaned to one short plain line', async () => {
+  const { cleanNote } = await import('./share.ts');
+  assert.equal(cleanNote('  took the <b>rook</b>\nthen   ran  '), 'took the brook/b then ran');
+  assert.equal(cleanNote(42), '');
+  assert.equal(cleanNote('x'.repeat(300)).length, 140);
+});

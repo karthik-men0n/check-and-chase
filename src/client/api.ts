@@ -39,7 +39,8 @@ export type Api = {
   startRun(): Promise<RunStartResponse>;
   finishRun(token: string, inputs: InputAction[]): Promise<RunFinishResponse>;
   leaderboard(): Promise<LeaderboardResponse>;
-  share(token: string): Promise<ShareResponse>;
+  /** Share the verified best as a reply in the scores thread, with an optional note. */
+  share(note: string): Promise<ShareResponse>;
 };
 
 export const onlineApi: Api = {
@@ -52,7 +53,7 @@ export const onlineApi: Api = {
   startRun: () => post<RunStartResponse>('/api/run/start', {}),
   finishRun: (token, inputs) => post<RunFinishResponse>('/api/run/finish', { token, inputs }),
   leaderboard: () => get<LeaderboardResponse>('/api/leaderboard'),
-  share: (token) => post<ShareResponse>('/api/share', { token }),
+  share: (note) => post<ShareResponse>('/api/share', { token: '', note }),
 };
 
 /**

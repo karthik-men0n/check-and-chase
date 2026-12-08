@@ -18,6 +18,7 @@ const K = {
   tutorial: 'tutorial', // hash userId -> '1'
   run: (token: string) => `run:${token}`, // RunTicket JSON
   shared: (date: string) => `shared:${date}`, // hash userId -> '1'
+  pinned: 'pinned', // hash postId -> id of the app's pinned scores comment
 };
 
 export type StoredChallenge = { config: ChallengeConfig; chosenBy: 'community' | 'default' };
@@ -145,6 +146,8 @@ export const ensureDailyPost = async (
       textFallback: { text: `Today's Check & Chase: ${label}. Open on new Reddit or the app to play.` },
     });
     await redis.hSet(K.posts, { [date]: post.id });
+    // Open the day's scores thread right away; sharing also creates it lazily.
+    await ensureScoresComment(post.id, label).catch((e) => console.error('scores comment failed', e));
     return { postId: post.id, created: true };
   } finally {
     await releaseLock(lockName);
@@ -228,4 +231,44 @@ export const claimShare = async (date: string, userId: string): Promise<boolean>
 
 export const releaseShare = async (date: string, userId: string): Promise<void> => {
   await redis.hDel(K.shared(date), [userId]);
+};
+
+// ---------------------------------------------------------- scores thread
+
+/**
+ * Each daily post gets one pinned comment from the app. Shared scores are
+ * posted as replies to it, never as top-level comments (Devvit rules).
+ * Idempotent: concurrent callers end up with the same comment.
+ */
+export const ensureScoresComment = async (postId: string, label: string): Promise<string> => {
+  const existing = await redis.hGet(K.pinned, postId);
+  if (existing) return existing;
+  const lockName = `pin:${postId}`;
+  if (!(await takeLock(lockName))) {
+    const again = await redis.hGet(K.pinned, postId);
+    if (again) return again;
+    throw new Error('Scores thread is being created, try again in a moment');
+  }
+  try {
+    const again = await redis.hGet(K.pinned, postId);
+    if (again) return again;
+    const comment = await reddit.submitComment({
+      id: postId as T3,
+      runAs: 'APP',
+      text:
+        `**Today's scores: ${label}**\n\n` +
+        `Cleared it? Tap **Share** after a verified run and your time lands here as a reply. ` +
+        `Tell everyone how you did it: which enemy you took first, where you hid from the chase, ` +
+        `and whether you'd vote for the same start tomorrow.`,
+    });
+    try {
+      await comment.distinguish(true); // pin it to the top of the post
+    } catch (e) {
+      console.error('could not pin scores comment', e);
+    }
+    await redis.hSet(K.pinned, { [postId]: comment.id });
+    return comment.id;
+  } finally {
+    await releaseLock(lockName);
+  }
 };

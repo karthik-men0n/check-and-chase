@@ -60,4 +60,6 @@ export type RunOutcome = {
   ticks: number;
   timeMs: number;
   dashes: number;
+  /** Kinds of enemies captured, in order. */
+  captures: PieceKind[];
 };

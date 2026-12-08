@@ -10,7 +10,7 @@ export type Tally = {
 
 export type MyVotes = { piece: PieceKind | null; square: string | null };
 
-export type BestRun = { timeMs: number; dashes: number };
+export type BestRun = { timeMs: number; dashes: number; captures?: PieceKind[] };
 
 export type LeaderboardEntry = { rank: number; username: string; timeMs: number; dashes: number };
 
@@ -60,7 +60,8 @@ export type LeaderboardResponse = {
   rank: number | null;
 };
 
-export type ShareRequest = { token: string };
+/** `note` is the player's optional one-liner about how they cleared it. */
+export type ShareRequest = { token: string; note?: string };
 export type ShareResponse = { type: 'share'; ok: boolean; message: string };
 
 export type ErrorResponse = { type: 'error'; message: string };

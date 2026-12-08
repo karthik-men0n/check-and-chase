@@ -116,6 +116,8 @@ export class Simulation {
   private readonly retryTicks: number;
   endTick = -1;
   killerId = -1;
+  /** Kinds of enemies the player captured, in order. */
+  readonly captureOrder: PieceKind[] = [];
 
   constructor(config: ChallengeConfig) {
     this.config = config;
@@ -349,6 +351,7 @@ export class Simulation {
       victim.alive = false;
       victim.phase = 'pause';
       victim.target = -1;
+      this.captureOrder.push(victim.kind);
       this.events.push({ type: 'capture', t, enemyId: victim.id, sq: p.sq });
     }
   }
@@ -525,6 +528,7 @@ export class Simulation {
       ticks,
       timeMs: ticks * TICK_MS,
       dashes: this.player.dashes + this.player.shifts,
+      captures: this.captureOrder.slice(),
     };
   }
 }
