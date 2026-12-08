@@ -184,3 +184,68 @@ test('balance report: bot win rate per combination (informational)', () => {
     }
   console.log(rows.join('\n'));
 });
+
+// ------------------------------------------------------------ path captures
+
+/** A board with one enemy forced into a move from `from` to `to`. */
+const slideSetup = (kind: 'rook' | 'bishop' | 'knight', from: number, to: number, playerSq: number) => {
+  const cfg = make('knight', 8);
+  cfg.player = { sq: playerSq };
+  cfg.enemies = [{ id: 0, kind, sq: from, cycleMs: 1500, startDelayMs: 600_000, waypoints: [from] }];
+  const sim = new Simulation(cfg);
+  const e = sim.enemies[0]!;
+  e.phase = 'move';
+  e.target = to;
+  e.phaseStart = 0;
+  e.phaseEnd = 24;
+  return sim;
+};
+
+test('a sliding rook captures the player anywhere on its path', () => {
+  const sim = slideSetup('rook', toSq(0, 0, 8), toSq(0, 7, 8), toSq(0, 4, 8));
+  const events = [];
+  while (sim.status === 'playing') {
+    sim.step();
+    events.push(...sim.drainEvents());
+  }
+  assert.equal(sim.status, 'lost');
+  assert.equal(sim.enemies[0]!.sq, toSq(0, 4, 8), 'rook stops where it ran the player over');
+  const cap = events.find((e) => e.type === 'playerCaptured');
+  assert.ok(cap && cap.type === 'playerCaptured' && cap.path === true);
+  // It happened mid-move, before the planned arrival.
+  assert.ok(sim.endTick < 24);
+});
+
+test('a sliding bishop captures along its diagonal too', () => {
+  const sim = slideSetup('bishop', toSq(0, 0, 8), toSq(6, 6, 8), toSq(3, 3, 8));
+  while (sim.status === 'playing') sim.step();
+  assert.equal(sim.status, 'lost');
+  assert.equal(sim.enemies[0]!.sq, toSq(3, 3, 8));
+});
+
+test('stepping onto a square the slider already passed is safe', () => {
+  const sim = slideSetup('rook', toSq(0, 0, 8), toSq(0, 7, 8), toSq(4, 4, 8));
+  // Let the rook sweep past a2..a4 (indices 0..2), then put the player on a7 (index 1).
+  while (sim.tick < 14) sim.step();
+  sim.player.sq = toSq(0, 1, 8);
+  while (sim.enemies[0]!.phase === 'move') sim.step();
+  assert.equal(sim.status, 'playing');
+  assert.equal(sim.enemies[0]!.sq, toSq(0, 7, 8), 'rook completed its move');
+});
+
+test('standing ahead of the slider gets you caught when it reaches you', () => {
+  const sim = slideSetup('rook', toSq(0, 0, 8), toSq(0, 7, 8), toSq(4, 4, 8));
+  while (sim.tick < 5) sim.step();
+  sim.player.sq = toSq(0, 6, 8); // ahead of the rook, last square before its target
+  while (sim.status === 'playing' && sim.enemies[0]!.phase === 'move') sim.step();
+  assert.equal(sim.status, 'lost');
+  assert.equal(sim.enemies[0]!.sq, toSq(0, 6, 8));
+});
+
+test('knights jump: being between does not count, only the landing square', () => {
+  // Knight b8 -> c6 passes "over" b7/c7; the player on b7 is safe.
+  const sim = slideSetup('knight', toSq(1, 0, 8), toSq(2, 2, 8), toSq(1, 1, 8));
+  while (sim.enemies[0]!.phase === 'move') sim.step();
+  assert.equal(sim.status, 'playing');
+  assert.equal(sim.enemies[0]!.sq, toSq(2, 2, 8));
+});

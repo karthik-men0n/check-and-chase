@@ -1,5 +1,6 @@
 import {
   BLOCKED,
+  between,
   CAPTURABLE,
   EMPTY,
   destinations,
@@ -76,7 +77,8 @@ export type SimEvent =
   | { type: 'enemyMove'; t: number; enemyId: number; from: number; to: number }
   | { type: 'enemyLand'; t: number; enemyId: number; sq: number }
   | { type: 'enemyBlocked'; t: number; enemyId: number }
-  | { type: 'playerCaptured'; t: number; enemyId: number; sq: number; from: number }
+  /** `path` is true when a sliding enemy ran over the player mid-move. */
+  | { type: 'playerCaptured'; t: number; enemyId: number; sq: number; from: number; path: boolean }
   | { type: 'won'; t: number }
   | { type: 'inputRejected'; t: number; kind: InputKind; to: number };
 
@@ -260,10 +262,13 @@ export class Simulation {
     // 1. Player arrival first: the player's capture has priority.
     if (this.player.moving && this.player.moveEnd === t) this.resolvePlayerArrival(t);
 
-    // 2. Enemy arrivals.
+    // 2. Moving enemies: sliders capture anything on the squares they sweep
+    //    through this tick, then arrivals resolve.
     for (const e of this.enemies) {
       if (this.status !== 'playing') break;
-      if (e.alive && e.phase === 'move' && e.phaseEnd === t) this.resolveEnemyArrival(e, t);
+      if (!e.alive || e.phase !== 'move') continue;
+      if (this.sweepPath(e, t)) break;
+      if (e.phaseEnd === t) this.resolveEnemyArrival(e, t);
     }
 
     // 3. Win check.
@@ -357,9 +362,60 @@ export class Simulation {
     };
   }
 
+  /** Number of intermediate path squares a slider has reached after `elapsed` ticks. */
+  private reachedCount(pathLen: number, elapsed: number, total: number): number {
+    // Square i (0-based) is reached once the piece has covered i+1 of pathLen+1 steps.
+    return Math.min(pathLen, Math.floor((elapsed * (pathLen + 1)) / total));
+  }
+
+  /**
+   * Rooks and bishops sweep their line: if the player's logical square is on a
+   * square the slider reaches (or is currently crossing) this tick, the player is
+   * captured there and the enemy stops on that square. Squares it has already
+   * passed are safe to step onto. Knights jump, so only their landing counts.
+   * Returns true if the player was captured.
+   */
+  private sweepPath(e: EnemyState, t: number): boolean {
+    if (e.kind === 'knight' || e.target < 0) return false;
+    const path = between(e.sq, e.target, this.size);
+    if (path.length === 0) return false;
+    const total = Math.max(1, e.phaseEnd - e.phaseStart);
+    const elapsed = t - e.phaseStart;
+    const now = this.reachedCount(path.length, elapsed, total);
+    if (now === 0) return false;
+    const prev = elapsed > 0 ? this.reachedCount(path.length, elapsed - 1, total) : 0;
+    for (let i = Math.min(prev, now - 1); i < now; i++) {
+      if (path[i] !== this.player.sq) continue;
+      const origin = e.sq;
+      e.lastFrom = origin;
+      e.sq = path[i]!;
+      e.phase = 'pause';
+      e.phaseStart = t;
+      e.phaseEnd = t + e.pauseTicks;
+      e.target = -1;
+      e.recent.push(e.sq);
+      if (e.recent.length > 4) e.recent.shift();
+      this.player.alive = false;
+      this.status = 'lost';
+      this.endTick = t;
+      this.killerId = e.id;
+      this.events.push({ type: 'enemyLand', t, enemyId: e.id, sq: e.sq });
+      this.events.push({ type: 'playerCaptured', t, enemyId: e.id, sq: e.sq, from: origin, path: true });
+      return true;
+    }
+    return false;
+  }
+
   private resolveEnemyArrival(e: EnemyState, t: number): void {
     const target = e.target;
-    const legal = destinations(e.kind, e.sq, this.size, this.enemyOcc(e)).includes(target);
+    // Re-check against other enemies only. The player can't block a slider: anyone
+    // still ahead on the path was already run over by sweepPath, and a player on an
+    // already-swept square is behind the piece.
+    const legal = destinations(e.kind, e.sq, this.size, (s) => {
+      if (s === target && s === this.player.sq) return CAPTURABLE;
+      for (const o of this.enemies) if (o.alive && o !== e && o.sq === s) return BLOCKED;
+      return EMPTY;
+    }).includes(target);
     e.phase = 'pause';
     e.phaseStart = t;
     e.phaseEnd = t + e.pauseTicks;
@@ -387,7 +443,7 @@ export class Simulation {
       this.status = 'lost';
       this.endTick = t;
       this.killerId = e.id;
-      this.events.push({ type: 'playerCaptured', t, enemyId: e.id, sq: target, from: e.lastFrom });
+      this.events.push({ type: 'playerCaptured', t, enemyId: e.id, sq: target, from: e.lastFrom, path: false });
     }
   }
 

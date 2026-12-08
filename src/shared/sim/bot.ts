@@ -1,4 +1,4 @@
-import { destinations, CAPTURABLE, EMPTY, BLOCKED, moveDistances, sqColour } from './board.ts';
+import { between, destinations, CAPTURABLE, EMPTY, BLOCKED, moveDistances, sqColour } from './board.ts';
 import type { Simulation } from './sim.ts';
 
 /**
@@ -11,7 +11,10 @@ export const botAct = (sim: Simulation): void => {
   const danger = new Set<number>();
   for (const e of sim.enemies) {
     if (!e.alive) continue;
-    if (e.target >= 0) danger.add(e.target);
+    if (e.target >= 0) {
+      danger.add(e.target);
+      if (e.kind !== 'knight') for (const s of between(e.sq, e.target, size)) danger.add(s);
+    }
     // Squares this enemy could hit on its next move.
     const nextIsChase = (e.moveCount + 1) % 3 === 0 && e.phase !== 'warn' && e.phase !== 'move';
     if (nextIsChase) {

@@ -45,6 +45,7 @@ let tutorial: { steps: TutorialStep[]; index: number } | null = null;
 let acc = 0;
 let lastFrame = performance.now();
 let hintTimer = 0;
+let ranOver = false;
 
 const escapeHtml = (s: string): string =>
   s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
@@ -126,6 +127,7 @@ const showMenu = (): void => {
       <p>${chosen}</p>
       <p class="muted">You are the ${PIECE_LABEL[c.piece]}. Hunt down ${enemies}. They never stop moving.</p>
       <p class="rule">Land on them to capture.<br/>Don't let them land on you.</p>
+      <p class="muted">Rooks and bishops also take you anywhere along the line they slide. Get off the lit path!</p>
       ${best}
       ${api.online ? '' : '<p><span class="badge">Local preview · runs are not ranked</span></p>'}
       <button class="primary" data-action="play">${init.tutorialDone ? 'Play' : 'Play (with quick tutorial)'}</button>
@@ -269,6 +271,7 @@ const finishTutorial = async (): Promise<void> => {
       <div class="legend">
         <span class="swatch" style="background:var(--warn)"></span><span>Amber square: a patrol move landing there</span>
         <span class="swatch" style="background:var(--chase)"></span><span>Red square with crosshair: a chase move coming for you</span>
+        <span class="swatch" style="background:var(--warn);opacity:.5"></span><span>Lit squares along a rook or bishop's line: it captures anything on its path, not just where it lands</span>
         <span class="swatch" style="border:2px solid var(--chase)"></span><span>Three bars above each enemy: when the red third lights up, it's chasing</span>
       </div>
       ${init?.challenge.piece === 'bishop' ? '<p>Bishops: use <b>Colour Shift</b> to reach the other half of the board.</p>' : ''}
@@ -316,7 +319,9 @@ const onRunEnd = async (s: Simulation): Promise<void> => {
   } else {
     const killer = s.enemies.find((e) => e.id === s.killerId);
     const msg = killer
-      ? `The ${killer.kind} landed on you${killer.chase ? ' on its chase move' : ''}.`
+      ? ranOver
+        ? `The ${killer.kind} ran you over. Stay off its lit path!`
+        : `The ${killer.kind} landed on you${killer.chase ? ' on its chase move' : ''}.`
       : 'Out of time.';
     // Let the capture path linger briefly before the retry card.
     setTimeout(() => {
@@ -346,6 +351,7 @@ const handleEvents = (s: Simulation, events: SimEvent[]): void => {
       case 'playerCaptured':
         sound.play('lose');
         ui.loss = { enemyId: ev.enemyId, from: ev.from, to: ev.sq };
+        ranOver = ev.path;
         break;
       case 'won':
         sound.play('win');

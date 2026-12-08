@@ -5,7 +5,7 @@ export const PIECES: readonly PieceKind[] = ['knight', 'rook', 'bishop'];
 export const SIZES: readonly BoardSize[] = [6, 8, 10];
 
 /** Bump whenever a change would make old replays resolve differently. */
-export const RULES_VERSION = 1;
+export const RULES_VERSION = 2;
 
 /** Fixed simulation step. Every duration is converted to whole ticks. */
 export const TICK_MS = 10;

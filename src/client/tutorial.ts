@@ -62,8 +62,8 @@ export const tutorialSteps = (piece: PieceKind): TutorialStep[] => {
     },
     {
       title: '3 · Dodge',
-      hint: 'The red ring is where it will land. Dash away before it fills!',
-      retryHint: 'Caught! Move off the marked square before the ring fills.',
+      hint: 'Red shows where it will land and the line it slides along. Get off it before the ring fills!',
+      retryHint: 'Caught! Get off the marked square and its path before the ring fills.',
       make: () => {
         // An enemy that can hit the player directly, and whose first move is a chase.
         const enemySq = foe === 'rook' ? toSq(2, 0, N) : foe === 'knight' ? toSq(3, 2, N) : toSq(4, 2, N);

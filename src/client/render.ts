@@ -1,4 +1,4 @@
-import { sqX, sqY } from '../shared/sim/board.ts';
+import { between, sqX, sqY } from '../shared/sim/board.ts';
 import type { Simulation, SimEvent } from '../shared/sim/sim.ts';
 import type { PieceKind } from '../shared/sim/types.ts';
 import { drawPiece } from './pieces.ts';
@@ -219,6 +219,24 @@ export class CanvasRenderer implements GameRenderer {
       const y = this.cy(e.target);
       const p = e.phase === 'warn' ? clamp01((t - e.phaseStart) / (e.phaseEnd - e.phaseStart)) : 1;
       const pulse = this.reducedMotion ? 0.5 : 0.5 + 0.5 * Math.sin(now / 90);
+      // Rooks and bishops capture along their whole line, so light up every square on it.
+      if (e.kind !== 'knight') {
+        const path = between(e.sq, e.target, this.size);
+        // During the move, squares already swept are safe again: only show what's ahead.
+        const done =
+          e.phase === 'move'
+            ? Math.floor(clamp01((t - e.phaseStart) / (e.phaseEnd - e.phaseStart)) * (path.length + 1))
+            : 0;
+        ctx.fillStyle = colour;
+        for (let i = done; i < path.length; i++) {
+          const sq = path[i]!;
+          ctx.globalAlpha = 0.14 + 0.22 * p + 0.06 * pulse;
+          ctx.fillRect(this.cx(sq) - cell / 2, this.cy(sq) - cell / 2, cell, cell);
+          ctx.globalAlpha = 0.55;
+          ctx.fillRect(this.cx(sq) - cell * 0.06, this.cy(sq) - cell * 0.06, cell * 0.12, cell * 0.12);
+        }
+        ctx.globalAlpha = 1;
+      }
       // Square fill grows stronger as arrival approaches.
       ctx.fillStyle = colour;
       ctx.globalAlpha = 0.18 + 0.32 * p + 0.1 * pulse;
@@ -260,8 +278,16 @@ export class CanvasRenderer implements GameRenderer {
     }
   }
 
-  private lerpPos(from: number, to: number, start: number, end: number, t: number): [number, number, number] {
-    const p = easeOut(clamp01((t - start) / Math.max(1, end - start)));
+  private lerpPos(
+    from: number,
+    to: number,
+    start: number,
+    end: number,
+    t: number,
+    linear = false
+  ): [number, number, number] {
+    const raw = clamp01((t - start) / Math.max(1, end - start));
+    const p = linear ? raw : easeOut(raw);
     return [this.cx(from) + (this.cx(to) - this.cx(from)) * p, this.cy(from) + (this.cy(to) - this.cy(from)) * p, p];
   }
 
@@ -273,7 +299,8 @@ export class CanvasRenderer implements GameRenderer {
       let y = this.cy(e.sq);
       let lift = 0;
       if (e.phase === 'move') {
-        const [lx, ly, p] = this.lerpPos(e.sq, e.target, e.phaseStart, e.phaseEnd, t);
+        // Sliders move at constant speed so the visual matches the sweep timing exactly.
+        const [lx, ly, p] = this.lerpPos(e.sq, e.target, e.phaseStart, e.phaseEnd, t, e.kind !== 'knight');
         x = lx;
         y = ly;
         if (e.kind === 'knight' && !this.reducedMotion) lift = Math.sin(Math.PI * p) * cell * 0.3;
