@@ -39,7 +39,8 @@ test('8x8 starting squares match a chess back rank', () => {
   const k = make('knight', 8);
   assert.deepEqual(names(k), ['bishop@c8', 'bishop@f8', 'rook@a8', 'rook@h8']);
   assert.equal(sqName(k.player.sq, 8), 'b1');
-  assert.deepEqual(names(make('rook', 8)), ['bishop@c8', 'bishop@f8', 'knight@b8', 'knight@g8']);
+  // Rook games spread the enemies over ranks 8-5 (see the rook tests below).
+  assert.deepEqual(names(make('rook', 8)), ['bishop@c7', 'bishop@e6', 'knight@b5', 'knight@g8']);
   assert.equal(sqName(make('rook', 8).player.sq, 8), 'a1');
   assert.deepEqual(names(make('bishop', 8)), ['knight@b8', 'knight@g8', 'rook@a8', 'rook@h8']);
   assert.equal(sqName(make('bishop', 8).player.sq, 8), 'c1');
@@ -136,16 +137,16 @@ test('restart resets all state', () => {
 
 test('landing on an enemy captures it; invalid input does nothing', () => {
   const sim = new Simulation(make('rook', 8));
-  const a8 = toSq(0, 0, 8);
+  const a5 = toSq(0, 3, 8);
   assert.equal(sim.queue('dash', toSq(3, 3, 8)), true); // d5 is not reachable from a1
   sim.step();
   assert.equal(sim.player.moving, null, 'illegal destination ignored');
-  assert.equal(sim.queue('dash', a8), true);
-  assert.equal(sim.queue('dash', a8), false, 'cannot stack a second input');
+  assert.equal(sim.queue('dash', a5), true);
+  assert.equal(sim.queue('dash', a5), false, 'cannot stack a second input');
   while (sim.player.moving !== null || sim.tick < 2) sim.step();
-  assert.equal(sim.player.sq, a8);
-  assert.equal(sim.remaining(), 4, 'a8 was empty for a rook player');
-  const b8 = toSq(1, 0, 8);
+  assert.equal(sim.player.sq, a5);
+  assert.equal(sim.remaining(), 4, 'a5 was empty');
+  const b8 = toSq(1, 3, 8); // the knight on b5, next to a5
   assert.equal(sim.enemyAt(b8)?.kind, 'knight');
   while (!sim.canDash()) sim.step();
   assert.equal(sim.queue('dash', b8), true);
@@ -285,4 +286,54 @@ test('square names map to the right squares', () => {
 test('an invalid voted square falls back to the home square', () => {
   const cfg = challengeFor('chess', '2026-12-08', 'rook', 'e7');
   assert.equal(sqName(cfg.player.sq, 8), 'a1');
+});
+
+// ---------------------------------------------------------------- rook games
+
+test('rook games spread enemies: one per rank, no shared files, bishops on both colours', () => {
+  for (const seed of [42, 43]) {
+    const cfg = make('rook', 8, 'steady', seed);
+    const ranks = cfg.enemies.map((e) => Math.floor(e.sq / 8));
+    const files = cfg.enemies.map((e) => e.sq % 8);
+    assert.equal(new Set(ranks).size, 4, 'no two enemies on one rank');
+    assert.equal(new Set(files).size, 4, 'no two enemies on one file');
+    assert.ok(ranks.every((y) => y <= 3), 'all enemies on ranks 5-8');
+    const bishops = cfg.enemies.filter((e) => e.kind === 'bishop');
+    assert.notEqual(sqColour(bishops[0]!.sq, 8), sqColour(bishops[1]!.sq, 8));
+  }
+  // Odd seeds mirror the layout left-to-right for variety.
+  const even = make('rook', 8, 'steady', 42).enemies.map((e) => sqName(e.sq, 8)).sort();
+  const odd = make('rook', 8, 'steady', 43).enemies.map((e) => sqName(e.sq, 8)).sort();
+  assert.notDeepEqual(even, odd);
+  // A rook on any start square never sees two enemies on one line.
+  for (const name of START_SQUARES) {
+    const cfg = challengeFor('chess', '2026-12-08', 'rook', name);
+    const hits = new Simulation(cfg).dashTargets().filter((s) => cfg.enemies.some((e) => e.sq === s));
+    assert.ok(hits.length <= 2, `rook on ${name} can reach at most one enemy per direction`);
+  }
+});
+
+test('other pieces still face a back-rank line', () => {
+  for (const piece of ['knight', 'bishop'] as const) {
+    const cfg = make(piece, 8);
+    assert.ok(cfg.enemies.every((e) => Math.floor(e.sq / 8) === 0));
+  }
+});
+
+test('enemies are only slightly faster in rook games', () => {
+  for (const v of VARIANTS) {
+    const rook = make('rook', 8, v.id).enemies.map((e) => e.cycleMs);
+    const knight = make('knight', 8, v.id).enemies.map((e) => e.cycleMs);
+    rook.forEach((ms, i) => {
+      const ratio = ms / knight[i]!;
+      assert.ok(ratio >= 0.85 && ratio <= 0.95, `${v.id} enemy ${i}: ${ratio.toFixed(3)}`);
+    });
+    // Warnings stay the same so dodging is just as readable.
+    assert.equal(make('rook', 8, v.id).timing.warnMs, make('knight', 8, v.id).timing.warnMs);
+  }
+  // Only rook games change.
+  assert.deepEqual(
+    make('bishop', 8).enemies.map((e) => e.cycleMs),
+    make('knight', 8).enemies.map((e) => e.cycleMs)
+  );
 });

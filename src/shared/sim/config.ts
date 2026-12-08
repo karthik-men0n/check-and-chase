@@ -101,26 +101,49 @@ export type ChallengeParams = {
   playerSq?: number;
 };
 
+/**
+ * Rook games: a rook sweeping rank 8 would pick off a back-rank line one by
+ * one, so the knights and bishops spread over ranks 8-5 instead, one per rank
+ * and on different files, with the bishops on opposite colours
+ * (8x8: knight g8, bishop c7, bishop e6, knight b5; mirrored on some days).
+ */
+const ROOK_SPREAD: readonly { kind: PieceKind; x: number; y: number }[] = [
+  { kind: 'knight', x: 6, y: 0 },
+  { kind: 'bishop', x: 2, y: 1 },
+  { kind: 'bishop', x: 4, y: 2 },
+  { kind: 'knight', x: 1, y: 3 },
+];
+
+/** Rook games: enemies move a little more often (10% shorter cycles). Warnings are unchanged. */
+export const ROOK_ENEMY_PACE = 0.9;
+
 export const buildChallenge = (p: ChallengeParams): ChallengeConfig => {
   const variant = VARIANTS.find((v) => v.id === p.variantId) ?? VARIANTS[0]!;
   const n = p.size;
-  const pace = SIZE_PACE[n];
+  const rookGame = p.piece === 'rook';
+  const pace = SIZE_PACE[n] * (rookGame ? ROOK_ENEMY_PACE : 1);
   const [a, b] = ENEMY_KINDS[p.piece];
-  // Left/right pair of each enemy kind on the top row.
-  const slots: { kind: PieceKind; x: number }[] = [
-    { kind: a, x: COLUMN[a] },
-    { kind: b, x: COLUMN[b] },
-    { kind: b, x: n - 1 - COLUMN[b] },
-    { kind: a, x: n - 1 - COLUMN[a] },
-  ];
-  slots.sort((s1, s2) => s1.x - s2.x);
+  let slots: { kind: PieceKind; x: number; y: number }[];
+  if (rookGame && n === 8) {
+    const mirror = (p.seed & 1) === 1;
+    slots = ROOK_SPREAD.map((s) => ({ ...s, x: mirror ? n - 1 - s.x : s.x }));
+  } else {
+    // Left/right pair of each enemy kind on the top row.
+    slots = [
+      { kind: a, x: COLUMN[a], y: 0 },
+      { kind: b, x: COLUMN[b], y: 0 },
+      { kind: b, x: n - 1 - COLUMN[b], y: 0 },
+      { kind: a, x: n - 1 - COLUMN[a], y: 0 },
+    ];
+    slots.sort((s1, s2) => s1.x - s2.x);
+  }
   const timing: Timing = { ...DEFAULT_TIMING, warnMs: variant.warnMs };
   const enemies: EnemySpec[] = slots.map((s, i) => {
     const cycle = clamp(Math.round(variant.cycleMs[i]! * pace), 1200, 1900);
     return {
       id: i,
       kind: s.kind,
-      sq: toSq(s.x, 0, n),
+      sq: toSq(s.x, s.y, n),
       cycleMs: cycle,
       // Stagger first moves so all four never go together.
       startDelayMs: 700 + i * Math.round(cycle / 4) + (i % 2) * 90,
