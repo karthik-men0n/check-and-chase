@@ -8,7 +8,7 @@ import type {
   VoteResponse,
 } from '../shared/api.ts';
 import { emptyTally, nextUtcDate, utcDate, votingClosesAt } from '../shared/daily.ts';
-import { challengeFor, defaultCombo } from '../shared/sim/config.ts';
+import { challengeFor, defaultCombo, isStartSquare } from '../shared/sim/config.ts';
 import { replay } from '../shared/sim/sim.ts';
 import type { InputAction } from '../shared/sim/types.ts';
 
@@ -64,10 +64,10 @@ export const offlineApi = (): Api => {
   const params = new URLSearchParams(location.search);
   const combo = defaultCombo(date);
   const piece = (params.get('piece') as typeof combo.piece | null) ?? combo.piece;
-  const size = Number(params.get('size') ?? combo.size) as typeof combo.size;
-  const challenge = challengeFor('local-preview', date, piece, size);
+  const square = params.get('square') ?? combo.square;
+  const challenge = challengeFor('local-preview', date, piece, isStartSquare(square) ? square : combo.square);
   const tally = emptyTally();
-  const myVotes: InitResponse['myVotes'] = { piece: null, size: null };
+  const myVotes: InitResponse['myVotes'] = { piece: null, square: null };
   let best: { timeMs: number; dashes: number } | null = null;
   let tutorial = params.get('tutorial') !== '1' && localStorage.getItem('cc-tutorial') === '1';
   return {
@@ -95,9 +95,10 @@ export const offlineApi = (): Api => {
         myVotes.piece = value as NonNullable<typeof myVotes.piece>;
         tally.piece[myVotes.piece]++;
       } else {
-        if (myVotes.size) tally.size[`${myVotes.size}`]--;
-        myVotes.size = Number(value) as NonNullable<typeof myVotes.size>;
-        tally.size[`${myVotes.size}`]++;
+        if (!isStartSquare(value)) throw new Error('Pick a square on ranks 1-4');
+        if (myVotes.square) tally.square[myVotes.square] = (tally.square[myVotes.square] ?? 1) - 1;
+        myVotes.square = value;
+        tally.square[value] = (tally.square[value] ?? 0) + 1;
       }
       return { type: 'vote', myVotes: { ...myVotes }, tally };
     },

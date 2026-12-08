@@ -1,9 +1,9 @@
 import type { InitResponse, LeaderboardEntry, RunFinishResponse } from '../shared/api.ts';
-import { PIECE_LABEL, formatTime } from '../shared/daily.ts';
+import { PIECE_LABEL, challengeLabel, formatTime } from '../shared/daily.ts';
 import { sqName, sqX, sqY } from '../shared/sim/board.ts';
 import { ENEMY_KINDS } from '../shared/sim/config.ts';
 import { Simulation, msToTicks, type SimEvent } from '../shared/sim/sim.ts';
-import { PIECES, SIZES, TICK_MS, type PieceKind } from '../shared/sim/types.ts';
+import { PIECES, TICK_MS, type PieceKind } from '../shared/sim/types.ts';
 import { offlineApi, onlineApi, type Api } from './api.ts';
 import { Sound } from './audio.ts';
 import { CanvasRenderer, type UiView } from './render.ts';
@@ -75,10 +75,11 @@ const hideOverlay = (): void => {
   overlay.innerHTML = '';
 };
 
-const comboLabel = (piece: PieceKind, size: number): string => `${PIECE_LABEL[piece]} · ${size}×${size}`;
-
 // ------------------------------------------------------------- overlays
 
+const PIECE_GLYPH: Record<PieceKind, string> = { knight: 'N', rook: 'R', bishop: 'B' };
+
+/** Tomorrow's vote: a piece, plus the square on ranks 1-4 it starts on. */
 const voteSection = (): string => {
   if (!init) return '';
   const { tally, myVotes } = init;
@@ -86,17 +87,40 @@ const voteSection = (): string => {
   const hours = Math.max(0, Math.round((init.votingClosesAt - Date.now()) / 3_600_000));
   const pieceBtns = PIECES.map(
     (p) =>
-      `<button data-vote="piece" data-value="${p}" aria-pressed="${myVotes.piece === p}">${PIECE_LABEL[p]}<small>${tally.piece[p]} votes</small></button>`
+      `<button data-vote="piece" data-value="${p}" aria-pressed="${myVotes.piece === p}">${PIECE_LABEL[p]}<small>${tally.piece[p]} vote${tally.piece[p] === 1 ? "" : "s"}</small></button>`
   ).join('');
-  const sizeBtns = SIZES.map(
-    (s) =>
-      `<button data-vote="size" data-value="${s}" aria-pressed="${myVotes.size === s}">${s}×${s}<small>${tally.size[`${s}`]} votes</small></button>`
-  ).join('');
+  const max = Math.max(1, ...Object.values(tally.square));
+  const cells: string[] = [];
+  for (let rank = 4; rank >= 1; rank--)
+    for (let f = 0; f < 8; f++) {
+      const name = `${String.fromCharCode(97 + f)}${rank}`;
+      const votes = tally.square[name] ?? 0;
+      const mine = myVotes.square === name;
+      const shade = (f + rank) % 2 === 1 ? 'dark' : 'light'; // a1 is dark
+      const heat = votes > 0 ? ` style="--heat:${(0.25 + 0.75 * (votes / max)).toFixed(2)}"` : '';
+      cells.push(
+        `<button class="sq ${shade}${votes > 0 ? ' hot' : ''}" data-vote="square" data-value="${name}" aria-pressed="${mine}" aria-label="${name}, ${votes} vote${votes === 1 ? "" : "s"}"${heat}>` +
+          `<span class="sq-name">${name}</span>` +
+          (mine && myVotes.piece ? `<span class="sq-piece">${PIECE_GLYPH[myVotes.piece]}</span>` : '') +
+          (votes > 0 ? `<span class="sq-votes">${votes}</span>` : '') +
+          `</button>`
+      );
+    }
+  const pick =
+    myVotes.piece || myVotes.square
+      ? `Your vote: <b>${myVotes.piece ? PIECE_LABEL[myVotes.piece] : '—'}</b> on <b>${myVotes.square ?? '—'}</b>`
+      : 'Pick a piece, then tap its starting square.';
   return `
-    <h2>Vote for tomorrow</h2>
-    <p class="muted">Pick tomorrow's piece and arena. You can change your vote until ${closes.toISOString().slice(11, 16)} UTC (about ${hours}h).</p>
-    <div class="vote-row" role="group" aria-label="Tomorrow's piece">${pieceBtns}</div>
-    <div class="vote-row" role="group" aria-label="Tomorrow's board size">${sizeBtns}</div>`;
+    <div id="vote-box">
+      <h2>Vote for tomorrow</h2>
+      <p class="muted">Choose tomorrow's piece and where it starts. Enemies always line up on rank 8. You can change your vote until ${closes.toISOString().slice(11, 16)} UTC (about ${hours}h).</p>
+      <div class="vote-row" role="group" aria-label="Tomorrow's piece">${pieceBtns}</div>
+      <div class="sq-board-wrap">
+        <div class="sq-enemy-row" aria-hidden="true">Ranks 5–8 · enemy side</div>
+        <div class="sq-board" role="group" aria-label="Tomorrow's starting square, ranks 1 to 4">${cells.join('')}</div>
+      </div>
+      <p class="vote-pick">${pick}</p>
+    </div>`;
 };
 
 const leaderboardTable = (entries: LeaderboardEntry[]): string =>
@@ -116,8 +140,8 @@ const showMenu = (): void => {
   const enemies = ENEMY_KINDS[c.piece].map((k) => `two ${k}s`).join(' and ');
   const chosen =
     init.chosenBy === 'community'
-      ? `The community chose <span class="chosen">${comboLabel(c.piece, c.size)}</span>`
-      : `Today's rotation: <span class="chosen">${comboLabel(c.piece, c.size)}</span>`;
+      ? `The community chose <span class="chosen">${challengeLabel(c)}</span>`
+      : `Today's rotation: <span class="chosen">${challengeLabel(c)}</span>`;
   const best = init.best
     ? `<p class="muted">Your best today: ${formatTime(init.best.timeMs)} · ${init.best.dashes} dashes${init.rank ? ` · #${init.rank}` : ''}</p>`
     : '';
@@ -560,7 +584,7 @@ overlay.addEventListener('click', (e) => {
   if (!target) return;
   const action = target.dataset.action;
   if (target.dataset.vote) {
-    void castVote(target.dataset.vote as 'piece' | 'size', target.dataset.value ?? '', target);
+    void castVote(target.dataset.vote as 'piece' | 'square', target.dataset.value ?? '', target);
     return;
   }
   if (action === 'play') {
@@ -574,23 +598,16 @@ overlay.addEventListener('click', (e) => {
   else if (action === 'share') void share(target);
 });
 
-const castVote = async (category: 'piece' | 'size', value: string, btn: HTMLButtonElement): Promise<void> => {
+const castVote = async (category: 'piece' | 'square', value: string, btn: HTMLButtonElement): Promise<void> => {
   if (!init) return;
   btn.disabled = true;
   try {
     const res = await api.vote(category, value);
     init.myVotes = res.myVotes;
     init.tally = res.tally;
-    // Refresh just the vote buttons in place.
-    overlay.querySelectorAll<HTMLButtonElement>('button[data-vote]').forEach((b) => {
-      const cat = b.dataset.vote as 'piece' | 'size';
-      const v = b.dataset.value!;
-      const mine = cat === 'piece' ? res.myVotes.piece === v : String(res.myVotes.size) === v;
-      b.setAttribute('aria-pressed', String(mine));
-      const count = cat === 'piece' ? res.tally.piece[v as PieceKind] : res.tally.size[v as '6' | '8' | '10'];
-      const small = b.querySelector('small');
-      if (small) small.textContent = `${count} votes`;
-    });
+    // Re-render just the vote panel in place.
+    const box = overlay.querySelector('#vote-box');
+    if (box) box.outerHTML = voteSection();
     toast('Vote saved');
   } catch (e) {
     toast(e instanceof Error ? e.message : 'Vote failed');

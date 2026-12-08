@@ -1,9 +1,8 @@
-import { toSq } from './board.ts';
+import { sqName, toSq } from './board.ts';
 import { hashString } from './rng.ts';
 import {
   PIECES,
   RULES_VERSION,
-  SIZES,
   type BoardSize,
   type ChallengeConfig,
   type EnemySpec,
@@ -98,6 +97,8 @@ export type ChallengeParams = {
   size: BoardSize;
   seed: number;
   variantId: string;
+  /** Player's starting square. Defaults to the piece's back-rank square. */
+  playerSq?: number;
 };
 
 export const buildChallenge = (p: ChallengeParams): ChallengeConfig => {
@@ -126,6 +127,8 @@ export const buildChallenge = (p: ChallengeParams): ChallengeConfig => {
       waypoints: waypointsFor(variant.pattern, n, i),
     };
   });
+  const playerSq = p.playerSq ?? toSq(COLUMN[p.piece], n - 1, n);
+  if (enemies.some((e) => e.sq === playerSq)) throw new Error('Player cannot start on an enemy square');
   return {
     rulesVersion: RULES_VERSION,
     challengeId: p.challengeId,
@@ -133,36 +136,60 @@ export const buildChallenge = (p: ChallengeParams): ChallengeConfig => {
     piece: p.piece,
     size: n,
     seed: p.seed >>> 0,
-    configId: `${p.piece}-${n}-${variant.id}`,
+    configId: `${p.piece}-${n}-${sqName(playerSq, n)}-${variant.id}`,
     timing,
-    player: { sq: toSq(COLUMN[p.piece], n - 1, n) },
+    player: { sq: playerSq },
     enemies,
   };
 };
 
-/** Deterministic variant choice for a date. */
-export const variantForDate = (date: string, piece: PieceKind, size: BoardSize): string =>
-  VARIANTS[hashString(`${date}|${piece}|${size}|variant`) % VARIANTS.length]!.id;
+// ------------------------------------------------------------ daily game
 
-/** Default combination when nobody voted: rotates through all nine by day. */
-export const defaultCombo = (date: string): { piece: PieceKind; size: BoardSize } => {
+/** The daily game is always played on a standard 8x8 board. */
+export const BOARD: BoardSize = 8;
+
+/**
+ * Squares the community can vote for as the player's start: ranks 1-4,
+ * so every start is at least four rows from the enemies on rank 8.
+ */
+export const START_SQUARES: readonly string[] = [1, 2, 3, 4].flatMap((rank) =>
+  ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'].map((file) => `${file}${rank}`)
+);
+
+export const isStartSquare = (v: unknown): v is string =>
+  typeof v === 'string' && START_SQUARES.includes(v);
+
+/** Algebraic name (e.g. "e4") to a square index on the 8x8 board. */
+export const squareIndex = (name: string): number =>
+  toSq(name.charCodeAt(0) - 97, BOARD - Number(name.slice(1)), BOARD);
+
+/** The piece's usual back-rank square: knight b1, rook a1, bishop c1. */
+export const homeSquare = (piece: PieceKind): string => `${String.fromCharCode(97 + COLUMN[piece])}1`;
+
+/** Deterministic variant choice for a date. */
+export const variantForDate = (date: string, piece: PieceKind, square: string): string =>
+  VARIANTS[hashString(`${date}|${piece}|${square}|variant`) % VARIANTS.length]!.id;
+
+/** Default when nobody voted: the piece rotates by day and starts on its home square. */
+export const defaultCombo = (date: string): { piece: PieceKind; square: string } => {
   const day = Math.floor(Date.parse(`${date}T00:00:00Z`) / 86_400_000);
-  const idx = ((day % 9) + 9) % 9;
-  return { piece: PIECES[idx % 3]!, size: SIZES[Math.floor(idx / 3)]! };
+  const piece = PIECES[((day % 3) + 3) % 3]!;
+  return { piece, square: homeSquare(piece) };
 };
 
-/** Make today's challenge for a subreddit, entirely from its inputs. */
+/** Make a day's challenge for a subreddit, entirely from its inputs. */
 export const challengeFor = (
   subreddit: string,
   date: string,
   piece: PieceKind,
-  size: BoardSize
+  square: string
 ): ChallengeConfig =>
   buildChallenge({
     challengeId: `${subreddit}:${date}`,
     date,
     piece,
-    size,
+    size: BOARD,
     seed: hashString(`${subreddit}|${date}|seed`),
-    variantId: variantForDate(date, piece, size),
+    variantId: variantForDate(date, piece, square),
+    playerSq: squareIndex(isStartSquare(square) ? square : homeSquare(piece)),
   });

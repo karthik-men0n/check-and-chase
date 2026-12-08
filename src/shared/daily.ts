@@ -1,5 +1,7 @@
 import { hashString } from './sim/rng.ts';
-import { PIECES, SIZES, type BoardSize, type PieceKind } from './sim/types.ts';
+import { START_SQUARES } from './sim/config.ts';
+import { sqName } from './sim/board.ts';
+import { PIECES, type ChallengeConfig, type PieceKind } from './sim/types.ts';
 import type { Tally } from './api.ts';
 
 /** UTC date string (YYYY-MM-DD) for a timestamp. */
@@ -16,7 +18,7 @@ export const votingClosesAt = (date: string): number => Date.parse(`${date}T00:0
 
 export const emptyTally = (): Tally => ({
   piece: { knight: 0, rook: 0, bishop: 0 },
-  size: { '6': 0, '8': 0, '10': 0 },
+  square: Object.fromEntries(START_SQUARES.map((sq) => [sq, 0])),
 });
 
 /**
@@ -39,28 +41,30 @@ const pickWinner = <T extends string | number>(
 export const resolveVotes = (
   tally: Tally,
   date: string,
-  fallback: { piece: PieceKind; size: BoardSize }
-): { piece: PieceKind; size: BoardSize; community: boolean } => {
+  fallback: { piece: PieceKind; square: string }
+): { piece: PieceKind; square: string; community: boolean } => {
   const piece = pickWinner(PIECES, (p) => tally.piece[p], date, 'piece');
-  const size = pickWinner(SIZES, (s) => tally.size[`${s}`], date, 'size');
+  const square = pickWinner(START_SQUARES, (s) => tally.square[s] ?? 0, date, 'square');
   return {
     piece: piece ?? fallback.piece,
-    size: size ?? fallback.size,
-    community: piece !== null || size !== null,
+    square: square ?? fallback.square,
+    community: piece !== null || square !== null,
   };
 };
 
 export const isPiece = (v: unknown): v is PieceKind =>
   typeof v === 'string' && (PIECES as readonly string[]).includes(v);
 
-export const isSize = (v: unknown): v is BoardSize =>
-  typeof v === 'number' && (SIZES as readonly number[]).includes(v);
 
 export const PIECE_LABEL: Record<PieceKind, string> = {
   knight: 'Knight',
   rook: 'Rook',
   bishop: 'Bishop',
 };
+
+/** "Knight on e4": the piece and the square it starts on. */
+export const challengeLabel = (config: Pick<ChallengeConfig, 'piece' | 'player' | 'size'>): string =>
+  `${PIECE_LABEL[config.piece]} on ${sqName(config.player.sq, config.size)}`;
 
 export const formatTime = (ms: number): string => {
   const s = ms / 1000;

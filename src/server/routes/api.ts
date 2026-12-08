@@ -14,7 +14,7 @@ import type {
   VoteRequest,
   VoteResponse,
 } from '../../shared/api.ts';
-import { PIECE_LABEL, formatTime, nextUtcDate, utcDate, votingClosesAt } from '../../shared/daily.ts';
+import { challengeLabel, formatTime, nextUtcDate, utcDate, votingClosesAt } from '../../shared/daily.ts';
 import { MAX_TICKS, replay } from '../../shared/sim/sim.ts';
 import { RULES_VERSION, type InputAction } from '../../shared/sim/types.ts';
 import {
@@ -87,7 +87,7 @@ api.post('/vote', async (c) => {
   const body = await c.req.json<VoteRequest>();
   const vDate = votingDate();
   if (Date.now() >= votingClosesAt(vDate)) return fail(c, 'Voting has closed', 409);
-  if (body.category !== 'piece' && body.category !== 'size') return fail(c, 'Unknown category');
+  if (body.category !== 'piece' && body.category !== 'square') return fail(c, 'Unknown category');
   try {
     await castVote(vDate, userId, body.category, String(body.value));
   } catch (e) {
@@ -202,7 +202,7 @@ api.post('/share', async (c) => {
   try {
     await reddit.submitComment({
       id: postId as T3,
-      text: `I cleared today's Check & Chase as the ${PIECE_LABEL[config.piece]} on ${config.size}×${config.size} in ${formatTime(best.timeMs)} with ${best.dashes} dashes.`,
+      text: `I cleared today's Check & Chase (${challengeLabel(config)}) in ${formatTime(best.timeMs)} with ${best.dashes} dashes.`,
       runAs: 'USER',
     });
   } catch (e) {

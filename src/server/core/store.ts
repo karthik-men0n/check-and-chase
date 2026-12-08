@@ -1,8 +1,8 @@
 import { context, reddit, redis } from '@devvit/web/server';
 import type { T3 } from '@devvit/shared-types/tid.js';
 import type { BestRun, LeaderboardEntry, MyVotes, Tally } from '../../shared/api.ts';
-import { emptyTally, isPiece, isSize, resolveVotes } from '../../shared/daily.ts';
-import { challengeFor, defaultCombo } from '../../shared/sim/config.ts';
+import { challengeLabel, emptyTally, isPiece, resolveVotes } from '../../shared/daily.ts';
+import { challengeFor, defaultCombo, isStartSquare } from '../../shared/sim/config.ts';
 import type { ChallengeConfig } from '../../shared/sim/types.ts';
 
 // Devvit Redis is scoped to one app installation, i.e. one subreddit.
@@ -11,7 +11,7 @@ const K = {
   posts: 'posts', // hash date -> post id
   locks: 'locks', // hash name -> lock timestamp
   votesPiece: (date: string) => `votes:${date}:piece`, // hash userId -> piece
-  votesSize: (date: string) => `votes:${date}:size`, // hash userId -> size
+  votesSquare: (date: string) => `votes:${date}:square`, // hash userId -> square name (a1..h4)
   board: (date: string) => `lb:${date}`, // zset userId -> score
   best: (date: string) => `best:${date}`, // hash userId -> BestRun JSON
   names: 'names', // hash userId -> username
@@ -51,42 +51,37 @@ const releaseLock = async (name: string): Promise<void> => {
 
 export const getTally = async (date: string): Promise<Tally> => {
   const tally = emptyTally();
-  const [pieces, sizes] = await Promise.all([
+  const [pieces, squares] = await Promise.all([
     redis.hGetAll(K.votesPiece(date)),
-    redis.hGetAll(K.votesSize(date)),
+    redis.hGetAll(K.votesSquare(date)),
   ]);
   for (const v of Object.values(pieces)) if (isPiece(v)) tally.piece[v]++;
-  for (const v of Object.values(sizes)) {
-    const n = Number(v);
-    if (isSize(n)) tally.size[`${n}`]++;
-  }
+  for (const v of Object.values(squares)) if (isStartSquare(v)) tally.square[v] = (tally.square[v] ?? 0) + 1;
   return tally;
 };
 
 export const getMyVotes = async (date: string, userId: string | undefined): Promise<MyVotes> => {
-  if (!userId) return { piece: null, size: null };
+  if (!userId) return { piece: null, square: null };
   const [p, s] = await Promise.all([
     redis.hGet(K.votesPiece(date), userId),
-    redis.hGet(K.votesSize(date), userId),
+    redis.hGet(K.votesSquare(date), userId),
   ]);
-  const size = Number(s);
-  return { piece: isPiece(p) ? p : null, size: isSize(size) ? size : null };
+  return { piece: isPiece(p) ? p : null, square: isStartSquare(s) ? s : null };
 };
 
 /** One vote per account per category; re-voting replaces the old vote. */
 export const castVote = async (
   date: string,
   userId: string,
-  category: 'piece' | 'size',
+  category: 'piece' | 'square',
   value: string
 ): Promise<void> => {
   if (category === 'piece') {
     if (!isPiece(value)) throw new Error('Unknown piece');
     await redis.hSet(K.votesPiece(date), { [userId]: value });
   } else {
-    const n = Number(value);
-    if (!isSize(n)) throw new Error('Unknown board size');
-    await redis.hSet(K.votesSize(date), { [userId]: String(n) });
+    if (!isStartSquare(value)) throw new Error('Pick a square on ranks 1-4');
+    await redis.hSet(K.votesSquare(date), { [userId]: value });
   }
 };
 
@@ -103,7 +98,7 @@ export const ensureChallenge = async (date: string): Promise<StoredChallenge> =>
   const tally = await getTally(date);
   const pick = resolveVotes(tally, date, defaultCombo(date));
   const stored: StoredChallenge = {
-    config: challengeFor(context.subredditName, date, pick.piece, pick.size),
+    config: challengeFor(context.subredditName, date, pick.piece, pick.square),
     chosenBy: pick.community ? 'community' : 'default',
   };
   await redis.hSetNX(K.challenges, date, JSON.stringify(stored));
@@ -141,7 +136,7 @@ export const ensureDailyPost = async (
     const again = await redis.hGet(K.posts, date);
     if (again && again !== stored) return { postId: again, created: false };
     const { config } = await ensureChallenge(date);
-    const label = `${config.piece[0]!.toUpperCase()}${config.piece.slice(1)} · ${config.size}×${config.size}`;
+    const label = challengeLabel(config);
     const post = await reddit.submitCustomPost({
       subredditName: context.subredditName,
       title: `Check & Chase — ${date} — ${label}`,

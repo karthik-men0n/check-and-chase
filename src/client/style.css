@@ -435,3 +435,80 @@ button {
     animation: none !important;
   }
 }
+
+/* ------------------------------------------------- start-square picker */
+
+.sq-board-wrap {
+  margin: 8px auto 0;
+  width: min(100%, 360px);
+}
+
+.sq-enemy-row {
+  padding: 4px 0;
+  border-radius: 8px 8px 0 0;
+  background: repeating-linear-gradient(90deg, #3b1a28 0 12.5%, #2a1220 12.5% 25%);
+  color: #ffb3a8;
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.sq-board {
+  display: grid;
+  grid-template-columns: repeat(8, 1fr);
+  border: 3px solid #0c0f1c;
+  border-radius: 0 0 8px 8px;
+  overflow: hidden;
+}
+
+.sq {
+  position: relative;
+  aspect-ratio: 1;
+  min-height: 36px;
+  border: 0;
+  padding: 0;
+  font-size: 10px;
+}
+
+.sq.light {
+  background: #3b4569;
+}
+
+.sq.dark {
+  background: #2a3152;
+}
+
+.sq.hot {
+  box-shadow: inset 0 0 0 100px rgba(255, 181, 71, calc(var(--heat, 0) * 0.45));
+}
+
+.sq[aria-pressed='true'] {
+  outline: 3px solid var(--player);
+  outline-offset: -3px;
+  z-index: 1;
+}
+
+.sq-name {
+  position: absolute;
+  left: 3px;
+  top: 2px;
+  color: rgba(220, 228, 255, 0.55);
+}
+
+.sq-piece {
+  font-size: 18px;
+  font-weight: 900;
+  color: var(--player);
+}
+
+.sq-votes {
+  position: absolute;
+  right: 3px;
+  bottom: 2px;
+  font-weight: 800;
+  color: #ffd28a;
+}
+
+.vote-pick {
+  font-size: 14px;
+}

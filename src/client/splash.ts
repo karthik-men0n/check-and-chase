@@ -1,6 +1,6 @@
 import { requestExpandedMode } from '@devvit/web/client';
 import type { InitResponse } from '../shared/api.ts';
-import { PIECE_LABEL, formatTime } from '../shared/daily.ts';
+import { challengeLabel, formatTime } from '../shared/daily.ts';
 
 const combo = document.getElementById('splash-combo')!;
 const bestEl = document.getElementById('splash-best')!;
@@ -21,7 +21,7 @@ void (async () => {
     const data = (await res.json()) as InitResponse;
     if (data.type !== 'init') return;
     const c = data.challenge;
-    combo.textContent = `${data.chosenBy === 'community' ? 'The community chose' : "Today's rotation:"} ${PIECE_LABEL[c.piece]} · ${c.size}×${c.size}`;
+    combo.textContent = `${data.chosenBy === 'community' ? 'The community chose' : "Today's rotation:"} ${challengeLabel(c)}`;
     if (data.best) bestEl.textContent = `Your best today: ${formatTime(data.best.timeMs)}${data.rank ? ` · #${data.rank}` : ''}`;
   } catch {
     // The splash still works without data.

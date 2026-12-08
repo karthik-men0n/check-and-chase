@@ -1,13 +1,14 @@
-import type { BoardSize, ChallengeConfig, InputAction, PieceKind } from './sim/types.ts';
+import type { ChallengeConfig, InputAction, PieceKind } from './sim/types.ts';
 
-export type VoteCategory = 'piece' | 'size';
+export type VoteCategory = 'piece' | 'square';
 
 export type Tally = {
   piece: Record<PieceKind, number>;
-  size: Record<`${BoardSize}`, number>;
+  /** Votes per starting square, keyed by name (a1..h4). */
+  square: Record<string, number>;
 };
 
-export type MyVotes = { piece: PieceKind | null; size: BoardSize | null };
+export type MyVotes = { piece: PieceKind | null; square: string | null };
 
 export type BestRun = { timeMs: number; dashes: number };
 

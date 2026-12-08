@@ -6,8 +6,11 @@ import {
   VARIANTS,
   Simulation,
   buildChallenge,
+  START_SQUARES,
   challengeFor,
+  homeSquare,
   replay,
+  squareIndex,
   sqColour,
   sqName,
   toSq,
@@ -165,8 +168,8 @@ test('bishop players can reach both square colours with Colour Shift', () => {
 });
 
 test('daily challenge is the same for everyone in a subreddit', () => {
-  assert.deepEqual(challengeFor('chess', '2026-12-08', 'knight', 8), challengeFor('chess', '2026-12-08', 'knight', 8));
-  assert.notEqual(challengeFor('chess', '2026-12-08', 'knight', 8).seed, challengeFor('other', '2026-12-08', 'knight', 8).seed);
+  assert.deepEqual(challengeFor('chess', '2026-12-08', 'knight', 'e4'), challengeFor('chess', '2026-12-08', 'knight', 'e4'));
+  assert.notEqual(challengeFor('chess', '2026-12-08', 'knight', 'e4').seed, challengeFor('other', '2026-12-08', 'knight', 'e4').seed);
 });
 
 test('balance report: bot win rate per combination (informational)', () => {
@@ -248,4 +251,38 @@ test('knights jump: being between does not count, only the landing square', () =
   while (sim.enemies[0]!.phase === 'move') sim.step();
   assert.equal(sim.status, 'playing');
   assert.equal(sim.enemies[0]!.sq, toSq(2, 2, 8));
+});
+
+// ----------------------------------------------------- voted start squares
+
+test('every piece loads on every votable start square (ranks 1-4) on 8x8', () => {
+  assert.equal(START_SQUARES.length, 32);
+  for (const piece of PIECES)
+    for (const name of START_SQUARES) {
+      const cfg = challengeFor('chess', '2026-12-08', piece, name);
+      assert.equal(cfg.size, 8);
+      assert.equal(sqName(cfg.player.sq, 8), name, `${piece} starts on ${name}`);
+      assert.ok(!cfg.enemies.some((e) => e.sq === cfg.player.sq));
+      const sim = new Simulation(cfg);
+      assert.ok(sim.dashTargets().length > 0, `${piece} on ${name} can move`);
+      // A few seconds of play must run cleanly from every start.
+      for (let i = 0; i < 300 && sim.status === 'playing'; i++) {
+        botAct(sim);
+        sim.step();
+      }
+    }
+});
+
+test('square names map to the right squares', () => {
+  assert.equal(squareIndex('a1'), toSq(0, 7, 8));
+  assert.equal(squareIndex('h4'), toSq(7, 4, 8));
+  assert.equal(squareIndex('e4'), toSq(4, 4, 8));
+  assert.equal(homeSquare('knight'), 'b1');
+  assert.equal(homeSquare('rook'), 'a1');
+  assert.equal(homeSquare('bishop'), 'c1');
+});
+
+test('an invalid voted square falls back to the home square', () => {
+  const cfg = challengeFor('chess', '2026-12-08', 'rook', 'e7');
+  assert.equal(sqName(cfg.player.sq, 8), 'a1');
 });
